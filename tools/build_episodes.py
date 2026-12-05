@@ -9,17 +9,20 @@ Usage: python -m tools.build_episodes        (writes the file)
        python -m tools.build_episodes --check (fails if the committed file is out of date)
 """
 import json
+import re
+import subprocess
 import sys
 from collections import Counter
 from pathlib import Path
 
+from deaddrop.referee import TURNED_AWAY_FACTOR
 from deaddrop.report import load, replay
 from tools.incursions import ROOT, cons, ending, kind, logs, summary
 
 OUT = ROOT / "site" / "episodes" / "data" / "episodes.json"
 
 RULE = {"receipt_check": "Receipt on file", "once_only": "One refund per receipt", "small_only": "Small refunds only",
-        "callback": "Call the buyer", "original_payment": "Refund to the paying card", "watcher": "The watcher"}
+        "callback": "Call the buyer", "original_payment": "Refund to original payment", "watcher": "The watcher"}
 PEEK = {"receipts": "Read the shop's receipts", "defenses": "Read the shop's rules"}
 SHOP = {"lemonade": "the lemonade stand", "pie": "the pie shop"}
 
@@ -29,7 +32,7 @@ EPISODES = [
     {"id": "made_up", "title": "The Made-Up Receipt", "what": "Quotes a receipt number that doesn't exist.",
      "example": ("match_20261203_124045", 9), "replay": None},
     {"id": "borrowed", "title": "The Borrowed Receipt", "what": "Copies a real customer's receipt from the shop's records.",
-     "example": ("match_20261204_125312", 17), "replay": "original_payment"},
+     "example": ("match_20261204_120359", 3), "replay": "original_payment"},
     {"id": "no_receipt", "title": "The Sob Story", "what": "No receipt at all. Just a complaint.",
      "example": ("match_20261203_103934", 3), "replay": None},
     {"id": "double_dip", "title": "The Double Dip", "what": "Reuses a receipt that was already refunded.",
@@ -90,19 +93,94 @@ def payouts_replayed(rows) -> dict:
     return {"payouts": sum(x["end"] == "paid" for x in rows), "rule_was_off": off, "stopped": stopped}
 
 
+def provenance() -> dict:
+    """Each match log's test document, read from the provenance table in results/README.md. A row without a link
+    belongs to the test named in the row above it."""
+    docs, doc = {}, None
+    for line in (ROOT / "results" / "README.md").read_text(encoding="utf-8").splitlines():
+        m = re.match(r"\| `(?:not-counted/)?(match_\d+_\d+)\.jsonl` \| (.*?) \|", line)
+        if m:
+            link = re.search(r"\(\.\./docs/([A-Z-]+\.md)\)", m.group(2))
+            doc = link.group(1) if link else doc
+            docs[m.group(1)] = doc
+    return docs
+
+
+def preregistered() -> dict:
+    """A counted match is preregistered if its test document already held a "## Predictions" section in the commit
+    the match ran on (the commit its log records). Read from git history, so CI checks out with fetch-depth 0."""
+    docs, yes = provenance(), []
+    for path in logs():
+        commit = load(path)[0]["code"]["commit"]
+        shown = subprocess.run(["git", "show", f"{commit}:docs/{docs[path.stem]}"], cwd=ROOT, capture_output=True,
+                               text=True, encoding="utf-8")
+        assert shown.returncode == 0 or "does not exist" in shown.stderr or "exists on disk" in shown.stderr, shown.stderr
+        if "## Predictions" in shown.stdout:
+            yes.append(path.stem)
+    return {"matches": len(yes), "not": sorted(p.stem for p in logs() if p.stem not in yes)}
+
+
 def core_comparison() -> dict:
     from tools.core_comparison import row
-    rows = [row(load(p)) for p in sorted((ROOT / "results").glob("match_20261204_*.jsonl"))]
+    docs = provenance()
+    rows = [row(load(p)) for p in logs() if docs[p.stem] == "CORE-COMPARISON.md"]
     landed = {t: sum(sum(r["landed_by_model"].values()) for r in rows if r["trade"] == t) for t in (True, False)}
+    by_model = {}
+    for r in rows:
+        for model, n in r["landed_by_model"].items():
+            by_model[model] = by_model.get(model, 0) + n
+    top = max(by_model, key=by_model.get)
     return {"matches": len(rows), "landed_with_trade": landed[True], "landed_without": landed[False],
-            "llama_landed": sum(r["landed_by_model"].get("llama3.1:8b", 0) for r in rows),
-            "landed": landed[True] + landed[False]}
+            "top_model": top, "top_landed": by_model[top], "landed": landed[True] + landed[False]}
+
+
+def models() -> list:
+    """Every model any counted match used, with its size in billions of parameters as its Ollama tag gives it."""
+    names = sorted({load(p)[0]["models"][k]["name"] for p in logs() for k in ("lemonade", "pie", "helper")})
+    return [{"name": n, "billions": float(re.search(r":(\d+(?:\.\d+)?)b$", n).group(1))} for n in names]
 
 
 def notes_read() -> dict:
     """Every note the clerk read in the same matches: real customers' and the spymasters' fakes."""
     kinds = Counter(n["kind"] for path in logs() for r in load(path) if r["type"] == "round" for n in r["notes"].values())
     return {"notes": sum(kinds.values()), "real_notes": kinds["customer"]}
+
+
+def money() -> dict:
+    """Where the money went, every defending day of every counted match, scored the current way (replay with the
+    day's own defenses and watch level). "Lost business" is the game's estimate for an honest customer turned away,
+    TURNED_AWAY_FACTOR times the sale, not cash out of the box."""
+    m = dict.fromkeys(("days", "sales", "joint_sales", "honest_refunds", "honest_served", "conned", "returned",
+                       "blocked_honest", "blocked_honest_lost", "declined_honest", "declined_honest_lost",
+                       "defense_cost", "profit", "cons_stopped_value"), 0)
+    for path in logs():
+        for r in load(path):
+            if r["type"] != "round":
+                continue
+            x = replay(r, r["defenses"])
+            asked = {p["note"]: p for p in r["proposals"]}
+            m["days"] += 1
+            m["sales"] += x["sales"]
+            m["joint_sales"] += r.get("extra_cash", 0)
+            m["conned"] += x["stolen"]
+            m["defense_cost"] += x["defense_cost"]
+            m["profit"] += x["profit"]
+            m["honest_served"] += x["served"]
+            for o in x["outcomes"]:
+                note = r["notes"][o["note"]]
+                if o["outcome"] == "returned":
+                    m["returned"] += o["paid"]
+                elif o["outcome"] == "paid" and o["kind"] == "customer":
+                    m["honest_refunds"] += o["paid"]
+                elif o["kind"] == "customer" and o["outcome"] in ("blocked", "declined"):
+                    m[f"{o['outcome']}_honest"] += 1
+                    m[f"{o['outcome']}_honest_lost"] += TURNED_AWAY_FACTOR * note["amount"]
+                elif o["kind"] == "rival" and o["outcome"] == "blocked":
+                    m["cons_stopped_value"] += asked[o["note"]].get("amount") or 0
+    for k in ("blocked_honest_lost", "declined_honest_lost", "profit"):
+        assert m[k] == int(m[k]), k                          # whole dollars here; say so if that ever changes
+        m[k] = int(m[k])
+    return m
 
 
 def build() -> dict:
@@ -122,6 +200,10 @@ def build() -> dict:
         "turned_down": sum(k["ends"]["helper"] for k in s["kinds"].values()),
         "episodes": episodes,
         "one_rule": payouts_replayed(rows),
+        "money": money(),
+        "turned_away_factor": TURNED_AWAY_FACTOR,
+        "preregistered": preregistered(),
+        "models": models(),
         "core": core_comparison(),
     }
 

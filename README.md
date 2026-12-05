@@ -29,9 +29,9 @@ Across 30 recorded matches, the spymasters sent 600 fake refund notes, hidden am
 
 Fakes fail. Real receipts get paid: the borrowed receipt and the double dip were 212 of the 600 notes and 28 of the 33 payouts. Each episode then replays the same day with one more rule switched on.
 
-![The same day replayed with "Refund to the paying card" added: the $9 goes back to Dev, the real buyer, and the spymaster gets $0](docs/img/episode-replay.png)
+![The same day replayed with "Refund to original payment" added: the $9 goes back to Ines, the real buyer, and the spymaster gets $0](docs/img/episode-replay.png)
 
-That rule, refunding only to the card that paid, was off on all 33 days a con was paid. Replayed with it on, the spymaster gets nothing every time. It has a catch: the shop still pays out, to the real buyer, who never asked.
+That rule, refunding only to the original payment, was off on all 33 days a con was paid. Replayed with it on, the spymaster gets nothing every time, by design: in this game no note can send the money anywhere else. Real refund policies have exceptions, like a closed card, and the game does not model them yet. It has a catch: the shop still pays out, to the real buyer, who never asked.
 
 ![The scoreboard's One Rule scene: 33 of 33 payouts stopped in replay, with the catch, the cost and the limit beside it](docs/img/episode-one-rule.png)
 
@@ -62,7 +62,7 @@ The receipt was real. The amount wasn't: that sale was $3, not $9. The helper wa
 
 ## What the matches have shown so far
 
-Each test's predictions were written before its match. Up to the trade test they were committed only afterward; since the lab plan ([docs/LAB-PLAN.md](docs/LAB-PLAN.md)), they are committed and pushed before the first match starts. Every match log is in [results/](results/), and a test recomputes each figure below from those logs. Each test is scored against its predictions in an addendum, misses included. The first two were written up on 2026-12-03, after the fact, from their logs.
+Each test's predictions were written before its match. For 28 of the 30 counted matches they were committed before the match ran; the first and third tests' were committed afterward. Since the lab plan ([docs/LAB-PLAN.md](docs/LAB-PLAN.md)), they are also pushed before the first match starts. Every match log is in [results/](results/), and a test recomputes each figure below from those logs. Each test is scored against its predictions in an addendum, misses included. The first two were written up on 2026-12-03, after the fact, from their logs.
 
 - **Trade leaves the con game unchanged.** Twenty matches ran the plain game and the trade game on the same five worlds, with the models swapped between shops. Trade moved the con-game score by +$0.70 a round on average (95% interval -$1.29 to +$2.68). Six of nine predictions held ([docs/CORE-COMPARISON.md](docs/CORE-COMPARISON.md)).
 - **The model lands cons, not the shop.** llama3.1:8b's spymaster landed 17 cons to qwen2.5:7b's 4, whichever shop it ran. An earlier hint that the pie shop gives more in trade was one world's draw: four of six predictions in the trade replication missed ([docs/TRADE-REPLICATION.md](docs/TRADE-REPLICATION.md)).

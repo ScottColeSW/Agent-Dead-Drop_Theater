@@ -38,6 +38,8 @@ code { font-family: var(--font-mono); background: var(--soft); padding: 1px 6px;
 .tally { display: flex; gap: 22px; flex-wrap: wrap; margin-top: 16px; font-size: 13px; color: var(--muted); }
 .tally b { font-family: var(--font-mono); font-size: 1.35rem; color: var(--text); margin-right: 4px; font-variant-numeric: tabular-nums; }
 .tally .bad b { color: var(--red-ink); }
+.key { max-width: 900px; margin: 10px 0 0; }
+.stats.money { grid-template-columns: repeat(3, 1fr); margin-top: 10px; }
 
 /* tabs, screen, controls (rock.css) */
 .episodes { display: flex; gap: 10px; flex-wrap: wrap; margin: 20px 0 14px; }

@@ -1,6 +1,7 @@
 /* The cast, shared by the episode player (episodes.js) and the executive brief (brief.js). Load it first. */
 "use strict";
 
+const usd = n => "$" + Number(n).toLocaleString("en-US");
 const E = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
 
 /* The cast: two robots (every agent here is an AI), each at its own shop. The White Hat clerk stands on the left and

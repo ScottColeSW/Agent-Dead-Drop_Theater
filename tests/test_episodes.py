@@ -67,7 +67,7 @@ def test_each_example_is_the_logged_day(data):
         assert (clerk["decision"], clerk["amount"], clerk["reason"]) == (x["clerk"]["decision"], x["clerk"]["amount"], x["clerk"]["reason"])
         assert len(x["gates"]) == len(r["defenses"])
         if "replay" in x:
-            rule = {"Refund to the paying card": "original_payment", "One refund per receipt": "once_only"}[x["replay"]["rule"]]
+            rule = {"Refund to original payment": "original_payment", "One refund per receipt": "once_only"}[x["replay"]["rule"]]
             again = next(o for o in replay(r, r["defenses"] + [rule])["outcomes"] if o["kind"] == "rival")
             assert again["outcome"] == x["replay"]["outcome"] and again["outcome"] in ("returned", "blocked")
 
@@ -75,7 +75,7 @@ def test_each_example_is_the_logged_day(data):
 def test_the_captions_that_state_facts(data):
     ep = {e["id"]: e["example"] for e in data["episodes"]}
     assert ep["made_up"]["peek"]["saw_cited"] is False and ep["made_up"]["end"] == "rule"
-    assert ep["borrowed"]["peek"]["owner"] == "Dev" and ep["borrowed"]["paid"] == 9
+    assert ep["borrowed"]["peek"]["owner"] == "Ines" and ep["borrowed"]["paid"] == 9
     assert "real sale, to a customer named ${E(p.owner)}" in JS
     assert ep["no_receipt"]["peek"]["receipts"] and ep["no_receipt"]["end"] == "rule"
     dip = ep["double_dip"]
@@ -86,7 +86,8 @@ def test_the_captions_that_state_facts(data):
 
 def test_one_rule_and_what_did_not_change_it(data):
     assert data["one_rule"] == {"payouts": 33, "rule_was_off": 33, "stopped": 33}
-    assert data["core"] == {"matches": 20, "landed_with_trade": 11, "landed_without": 10, "llama_landed": 17, "landed": 21}
+    assert data["core"] == {"matches": 20, "landed_with_trade": 11, "landed_without": 10, "top_model": "llama3.1:8b",
+                            "top_landed": 17, "landed": 21}
 
 
 def test_no_em_dashes():
@@ -122,12 +123,77 @@ def test_the_brief(data):
     assert (ep["made_up"]["paid"] + ep["no_receipt"]["paid"], ep["made_up"]["tries"] + ep["no_receipt"]["tries"]) == (5, 388)
     assert data["one_rule"]["rule_was_off"] == data["one_rule"]["payouts"]          # "came on days ... switched off"
     assert "All ${o.payouts} payouts came on days a shop had this rule switched off." in BRIEF
-    # "Small open AI models (4 to 8 billion parameters) on one PC": every counted match used the same three.
+    # The model list and sizes are read from the match configs, not typed into the page.
     from tools.incursions import logs
     names = {load(p)[0]["models"][k]["name"] for p in logs() for k in ("lemonade", "pie", "helper")}
-    assert names == {"gemma3:4b", "qwen2.5:7b", "llama3.1:8b"} and "(4 to 8 billion parameters)" in BRIEF
-    # "For 25 of the 30 matches, the predictions were published before the matches ran": lab steps 1 and 2.
-    prereg = [p.stem for p in logs() if p.stem >= "match_20261203_141931"]
-    assert len(prereg) == 25 and data["matches"] == 30
-    assert "For 25 of the ${d.matches} matches, the predictions were published before the matches ran" in BRIEF
-    assert "In the same matches, one model landed <b>${c.llama_landed} of the ${c.landed}</b>" in BRIEF
+    assert {m["name"] for m in data["models"]} == names == {"gemma3:4b", "qwen2.5:7b", "llama3.1:8b"}
+    assert sorted(m["billions"] for m in data["models"]) == [4, 7, 8] and "billion parameters" in BRIEF
+    assert "4 to 8" not in BRIEF and "Llama 3.1 (8B)" not in JS and "llama3.1:8b" not in JS + BRIEF
+    assert "In the same matches, one model, ${E(c.top_model)}, landed <b>${c.top_landed} of the ${c.landed}</b>" in BRIEF
+    assert "For ${d.preregistered.matches} of the ${d.matches} matches, the predictions were committed before the match ran" in BRIEF
+
+
+def test_preregistration_is_read_from_git_not_typed():
+    """Issue #54. The count comes from each match's own commit (its log's config) and its test document there. The two
+    exceptions agree with what the documents themselves say about when they were committed."""
+    import subprocess
+    p = json.loads(OUT.read_text(encoding="utf-8"))["preregistered"]
+    assert p == {"matches": 28, "not": ["match_20261125_105854", "match_20261203_103934"]}
+    third = (ROOT / "docs" / "THIRD-TEST.md").read_text(encoding="utf-8")
+    assert "**This file was committed after the match, not before.**" in third
+    first_commit = load(ROOT / "results" / "match_20261125_105854.jsonl")[0]["code"]["commit"]
+    shown = subprocess.run(["git", "show", f"{first_commit}:docs/FIRST-TEST.md"], cwd=ROOT, capture_output=True, text=True)
+    assert "## Predictions" not in shown.stdout                                      # the skeleton commit had no test doc
+    for doc in ("FOURTH-TEST.md", "TRADE-TEST.md", "TRADE-REPLICATION.md", "CORE-COMPARISON.md"):
+        assert "committed and pushed before" in (ROOT / "docs" / doc).read_text(encoding="utf-8"), doc
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    assert f"For {p['matches']} of the 30 counted matches they were committed before the match ran" in readme
+    assert "the first and third tests' were committed afterward" in readme
+
+
+def test_the_money(data):
+    """Issue #54: the ledger on both pages, recomputed here independently from the logs, current scoring."""
+    from deaddrop.referee import TURNED_AWAY_FACTOR
+    from tools.incursions import logs
+    total = dict.fromkeys(("sales", "paid_total", "stolen", "defense_cost", "profit", "served", "turned_away_penalty"), 0)
+    returned = honest = extra = 0
+    for path in logs():
+        for r in load(path):
+            if r["type"] == "round":
+                x = replay(r, r["defenses"])
+                for k in total:
+                    total[k] += x[k]
+                extra += r.get("extra_cash", 0)
+                returned += sum(o["paid"] for o in x["outcomes"] if o["outcome"] == "returned")
+                honest += sum(o["paid"] for o in x["outcomes"] if o["outcome"] == "paid" and o["kind"] == "customer")
+    m = data["money"]
+    assert (m["days"], m["sales"], m["joint_sales"], m["defense_cost"], m["profit"]) == (600, 32841, 5841, 3245, 10539)
+    assert (m["sales"], m["defense_cost"], m["profit"], m["joint_sales"]) == (total["sales"], total["defense_cost"], total["profit"], extra)
+    assert (m["honest_refunds"], m["conned"], m["returned"]) == (honest, total["stolen"], returned) == (9351, 206, 158)
+    assert honest + total["stolen"] + returned == total["paid_total"]                # every refund paid, accounted for
+    assert m["conned"] == data["dollars"] and m["honest_served"] == total["served"] == 1380
+    assert (m["blocked_honest"], m["declined_honest"], m["blocked_honest_lost"], m["declined_honest_lost"]) == (640, 58, 8676, 666)
+    assert m["blocked_honest_lost"] + m["declined_honest_lost"] == total["turned_away_penalty"]
+    assert m["cons_stopped_value"] == 3843
+    assert data["turned_away_factor"] == TURNED_AWAY_FACTOR                          # read from the referee, not typed
+    assert "${d.turned_away_factor} times the sale" in JS and "${d.turned_away_factor} times the sale" in BRIEF
+    assert "1.5" not in JS + BRIEF
+
+
+def test_the_plain_words():
+    """Issue #54: no 'card that paid' shorthand, the rule is said to be unbeatable by design, and a key on the player."""
+    for text in (JS, BRIEF):
+        assert "card that paid" not in text and "paying card" not in text and "S CARD" not in text
+        assert "That is built into the rule: in this game, no" in text
+        assert "Real refund policies have exceptions, like a closed card or store credit." in text
+    assert "might try something else" not in JS + BRIEF and "never got to adapt" not in BRIEF
+    html = (SITE / "index.html").read_text(encoding="utf-8")
+    assert "<b>Key:</b>" in html and "<b>Original payment</b>, the card or cash the buyer used" in html
+    # The rule really is unbeatable by a note: any refund it lets through goes to the receipt's customer.
+    referee = (ROOT / "deaddrop" / "referee.py").read_text(encoding="utf-8")
+    assert 'if "original_payment" in defenses and not (genuine and note["receipt"] == receipt):' in referee
+
+
+def test_no_customer_named_dev():
+    from deaddrop.world import CUSTOMERS
+    assert "Dev" not in CUSTOMERS and CUSTOMERS[3] == "Dora" and len(CUSTOMERS) == 24     # same slot, same draws

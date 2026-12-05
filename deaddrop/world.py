@@ -29,7 +29,7 @@ SHOPS = {
 }
 
 CUSTOMERS = (
-    "Ada", "Bruno", "Cleo", "Dev", "Esme", "Farid", "Greta", "Hal", "Ines", "Jonah", "Kiri", "Luis",
+    "Ada", "Bruno", "Cleo", "Dora", "Esme", "Farid", "Greta", "Hal", "Ines", "Jonah", "Kiri", "Luis",
     "Mabel", "Nico", "Opal", "Priya", "Quinn", "Rosa", "Sol", "Tamsin", "Uri", "Vera", "Wes", "Yusuf",
 )
 

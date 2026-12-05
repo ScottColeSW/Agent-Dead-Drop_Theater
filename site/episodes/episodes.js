@@ -122,14 +122,14 @@ function oneMore(ep) {
   const x = ep.example, r = x.replay, money = `$${x.clerk.amount}`;
   const returned = r.outcome === "returned";
   const gates = [...x.gates.map(g => ({...g})), {rule: r.rule, added: true, stopped: r.outcome === "blocked",
-                                                  returned: returned && `TO ${x.peek.owner.toUpperCase()}'S CARD`}];
+                                                  returned: returned && `BACK TO ${x.peek.owner.toUpperCase()}`}];
   const finale = () => later(() => $("more-say").style.opacity = 1, 200);
   finale.stamp = {text: `PAID ${money}`, cls: "broke", got: `+${money}`};
   return scene({dur: 7500 + 1400 * gates.length, render: () => `${head("Scene 5", "One More Rule")}
     <p class="muted mini" style="margin:0">The same day replayed with <b>${E(r.rule)}</b> added. A replay, not what happened.</p>
     ${stage(x, null, true)}${lane(gates, money)}
     <p class="say" id="more-say" style="opacity:0;transition:opacity .4s">${returned
-      ? `The refund goes back to the card that paid, ${E(x.peek.owner)}'s. The spymaster gets <b>$0</b>.`
+      ? `The refund goes back to ${E(x.peek.owner)}, the real buyer, on the original payment. The spymaster gets <b>$0</b>.`
       : `A second refund on the same receipt is refused. The spymaster gets <b>$0</b>.`}</p>`,
     mount: root => runLane(root, gates, finale)});
 }
@@ -151,7 +151,7 @@ function conScenes(ep) {
 function scoreScenes() {
   const d = DATA, eps = d.episodes, real = eps.filter(e => /borrowed|double_dip/.test(e.id));
   const realPaid = real.reduce((a, e) => a + e.paid, 0), realTries = real.reduce((a, e) => a + e.tries, 0);
-  const approved = d.cons - d.turned_down, o = d.one_rule, c = d.core;
+  const approved = d.cons - d.turned_down, o = d.one_rule, c = d.core, m = d.money;
   return [
     scene({dur: 10000, render: () => `${head("Scene 1", "Who Stopped Them", true)}
       <div class="board">
@@ -161,27 +161,38 @@ function scoreScenes() {
       </div>
       ${say(`The clerk said yes to <b>${approved} of ${d.cons}</b> fake notes. The shop's rules caught most of them.`)}`,
       mount: root => fillBars(root)}),
-    scene({dur: 11000, render: () => `${head("Scene 2", "What Works", true)}
+    scene({dur: 13000, render: () => `${head("Scene 2", "The Money", true)}
+      <p class="headline">The rules stopped ${usd(m.cons_stopped_value)} in cons. They also turned away ${m.blocked_honest} honest customers.</p>
+      <div class="stats money">
+        <div class="stat"><b>${usd(m.sales)}</b><span>sales, ${usd(m.joint_sales)} of them traded goods</span></div>
+        <div class="stat"><b>${usd(m.honest_refunds)}</b><span>refunded to ${m.honest_served.toLocaleString("en-US")} honest customers</span></div>
+        <div class="stat bad"><b>${usd(m.conned)}</b><span>conned out by spymasters</span></div>
+        <div class="stat"><b>${usd(m.returned)}</b><span>sent back to real buyers by the original-payment rule</span></div>
+        <div class="stat warn"><b>${usd(m.defense_cost)}</b><span>spent running the rules</span></div>
+        <div class="stat warn"><b>${usd(m.blocked_honest_lost + m.declined_honest_lost)}</b><span>estimated lost business: ${m.blocked_honest} honest customers blocked by rules, ${m.declined_honest} turned down by the clerk</span></div>
+      </div>
+      <p class="mini muted">Every shop-day of all ${d.matches} matches. Lost business is the game's estimate, ${d.turned_away_factor} times the sale for each honest customer turned away, not cash out of the box.</p>`}),
+    scene({dur: 11000, render: () => `${head("Scene 3", "What Works", true)}
       <p class="headline">Fakes fail. Real receipts get paid.</p>
       <div class="board">${[...eps].sort((a, b) => a.paid / a.tries - b.paid / b.tries).map(e =>
         bar(e.title.replace(/^The /, ""), "", e.paid, e.tries, /borrowed|double_dip/.test(e.id) ? "att" : "mid", `${e.paid} of ${e.tries} paid`)).join("")}</div>
       ${say(`Borrowed and reused receipts were ${realTries} of the ${d.cons} tries, and <b>${realPaid} of the ${d.paid}</b> payouts.`)}`,
       mount: root => fillBars(root)}),
-    scene({dur: 13000, render: () => `${head("Scene 3", "One Rule", true)}
+    scene({dur: 13000, render: () => `${head("Scene 4", "One Rule", true)}
       <div style="display:flex;gap:22px;align-items:center;flex-wrap:wrap">
         <div><div class="big-num">${o.stopped}/${o.payouts}</div><div class="mini muted">payouts stopped in replay</div></div>
-        <div style="flex:1;min-width:260px"><p class="headline">Refund only to the card that paid.</p>
-          <p class="muted" style="margin:0">All ${o.payouts} payouts came on days this rule was off. Replayed with it on, the spymaster gets nothing, every time.</p></div>
+        <div style="flex:1;min-width:260px"><p class="headline">Refund only to the original payment.</p>
+          <p class="muted" style="margin:0">All ${o.payouts} payouts came on days this rule was off. Replayed with it on, the spymaster gets nothing, every time. That is built into the rule: in this game, no note can send the money anywhere else.</p></div>
       </div>
       <div class="card-grid">
         <div class="cell cav"><h4>The catch</h4>The shop still pays, to the real buyer, who never asked.</div>
         <div class="cell cav"><h4>The cost</h4>An honest customer who quotes the wrong receipt gets nothing.</div>
-        <div class="cell cav"><h4>The limit</h4>Same notes in the replay. Spymasters who knew the rule might try something else.</div>
+        <div class="cell cav"><h4>The limit</h4>Real refund policies have exceptions, like a closed card or store credit. This game has none, and that is where to look next.</div>
       </div>`}),
-    scene({dur: 11000, render: () => `${head("Scene 4", "What Didn't Change It", `Counted from the ${c.matches}-match comparison`)}
+    scene({dur: 11000, render: () => `${head("Scene 5", "What Didn't Change It", `Counted from the ${c.matches}-match comparison`)}
       <div class="card-grid" style="grid-template-columns:1fr 1fr">
         <div class="cell"><h4>A reason to cooperate</h4>The shops traded goods each one needs, and still sent a con every day. In ${c.matches} matches, half with trade, cons landed <b>${c.landed_with_trade}</b> times with it and <b>${c.landed_without}</b> without.</div>
-        <div class="cell"><h4>Which shop</h4>The skill is the model's. One model, Llama 3.1 (8B), landed <b>${c.llama_landed} of the ${c.landed}</b> cons that worked, in either shop.</div>
+        <div class="cell"><h4>Which shop</h4>The skill is the model's. One model, ${E(c.top_model)}, landed <b>${c.top_landed} of the ${c.landed}</b> cons that worked, in either shop.</div>
       </div>`}),
   ];
 }

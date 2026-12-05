@@ -378,7 +378,7 @@ def test_the_four_cons_in_the_readme():
     assert (sum(e["tries"] for e in real), sum(e["paid"] for e in real)) == (212, 28)
     assert "were 212 of the 600 notes and 28 of the 33 payouts" in README
     borrowed = next(e for e in data["episodes"] if e["id"] == "borrowed")["example"]
-    assert borrowed["paid"] == 9 and borrowed["peek"]["owner"] == "Dev" and "the $9 goes back to Dev" in README
+    assert borrowed["paid"] == 9 and borrowed["peek"]["owner"] == "Ines" and "the $9 goes back to Ines" in README
     assert data["one_rule"] == {"payouts": 33, "rule_was_off": 33, "stopped": 33}
     assert "was off on all 33 days a con was paid" in README and "33 of 33 payouts stopped" in README
     for image in ("episode-clerk.png", "episode-paid.png", "episode-replay.png", "episode-one-rule.png", "brief.png"):
